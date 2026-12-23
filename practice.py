@@ -8,6 +8,7 @@ TOPICS = {
                                   "cross_entropy", "kl", "kl_logits", "layer_norm", "rms_norm")},
     **{f: "decoding:" + f for f in ("topk", "top_k_filter", "top_p_filter", "sample")},
     "sdpa": "attention:sdpa",
+    "tiled": "attention:tiled_attention",
     "heads": "attention:split_heads",
     "gqa": "attention:MultiHeadAttention.attend",
     "cross": "attention:MultiHeadAttention.project",

@@ -4,7 +4,7 @@ import torch
 from torch.nn import functional as F
 
 from attention import (LatentAttention, MultiHeadAttention, TransformerBlock, causal_mask,
-                       merge_heads, rope, sdpa, split_heads)
+                       merge_heads, rope, sdpa, split_heads, tiled_attention)
 
 torch.set_num_threads(1)
 
@@ -13,6 +13,38 @@ class AttentionTests(unittest.TestCase):
     def setUp(self):
         torch.manual_seed(17)
         self.x = torch.randn(2, 7, 16)
+
+    def test_tiled_cross_attention_outputs_and_gradients(self):
+        q, k, v = [torch.randn(*s, dtype=torch.double, requires_grad=True)
+                   for s in [(2, 2, 7, 4), (2, 2, 11, 4), (2, 2, 11, 3)]]
+        keep = torch.rand(2, 1, 7, 11) > .3
+        keep[:, :, 1] = False
+        keep[:, :, 2, :7] = False
+        expected = sdpa(q, k, v, keep)
+        upstream = torch.randn_like(expected)
+        grads = torch.autograd.grad(expected, (q, k, v), upstream)
+        for size in (1, 4, 32):
+            result = tiled_attention(q, k, v, keep, tile=size)
+            torch.testing.assert_close(result, expected)
+            for x, y in zip(torch.autograd.grad(result, (q, k, v), upstream), grads):
+                torch.testing.assert_close(x, y)
+
+    def test_tiled_stability_and_low_precision(self):
+        x = torch.tensor([[[[600., 100.], [-600., -100.], [2., 3.]]]])
+        v = torch.arange(3.).view(1, 1, 3, 1)
+        keep = torch.ones(3, 3, dtype=torch.bool).tril()
+        actual = tiled_attention(x.half(), x.half(), v.half(), keep, tile=2)
+        torch.testing.assert_close(actual.float(), sdpa(x, x, v, keep), atol=1e-3, rtol=1e-3)
+        torch.testing.assert_close(tiled_attention(x,x,v,tile=1), sdpa(x,x,v))
+
+    def test_tiled_invalid_inputs(self):
+        x = self.x[:, None]
+        with self.assertRaises(ValueError):
+            tiled_attention(x, x, x, tile=0)
+        with self.assertRaises(TypeError):
+            tiled_attention(x, x, x, torch.ones(7,7))
+        with self.assertRaises(ValueError):
+            tiled_attention(x, x[:, :, :0], x[:, :, :0])
 
     def test_split_merge(self):
         y = split_heads(self.x, 4)

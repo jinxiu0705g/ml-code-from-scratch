@@ -1,97 +1,61 @@
-# ML Code From Scratch · PyTorch 手写题
+# ML Code From Scratch
 
-28 道手写题，46 个测试。先生成留空版本，再用数值、梯度和边界条件检查答案。只需要 CPU，不下载模型。
+[![Tests](https://github.com/jinxiu0705g/ml-code-from-scratch/actions/workflows/tests.yml/badge.svg)](https://github.com/jinxiu0705g/ml-code-from-scratch/actions/workflows/tests.yml) · [简体中文](README.zh-CN.md) · [29 exercises](#exercise-index) · [Apache 2.0](LICENSE)
 
-| 路线 | 参考实现 | 对照测试 |
-| --- | --- | --- |
-| 概率、损失和归一化 · 8 题 | [basics.py](basics.py) | [数值与梯度](test_basics.py) |
-| Top-k 和生成采样 · 4 题 | [decoding.py](decoding.py) | [排序、阈值与采样](test_decoding.py) |
-| Attention · 8 题 | [attention.py](attention.py) | [掩码与缓存](test_attention.py) |
-| 强化学习与偏好优化 · 8 题 | [alignment.py](alignment.py) | [目标函数](test_alignment.py) |
-
-## 先练一道 Softmax
-
-在 Python 3.11 虚拟环境里，从仓库根目录运行以下命令。
+**Can you implement attention without materializing the entire score matrix?** Generate a starter file, implement the missing function, then check outputs, gradients and corner cases against PyTorch. The 49 tests run on CPU with no model downloads.
 
 ```bash
 python -m pip install -r requirements.txt --index-url https://download.pytorch.org/whl/cpu
-python -m unittest -v
-python practice.py softmax
-cd drills/softmax
-python -m unittest -v
+python -m unittest discover -v
+python practice.py tiled
 ```
 
-进入练习目录后，打开 `basics.py`，找到 `raise NotImplementedError("Your turn")`，补全函数体再重跑测试。先试着只用基础算子，不调用同名库函数。测试里可以看到 PyTorch 对照结果。
+Open `drills/tiled/attention.py`, replace `raise NotImplementedError("Your turn")` and run `python -m unittest -v` inside that folder. Use `python practice.py -h` at the repository root for the other exercises. Generating a drill preserves any existing work.
 
-回到仓库根目录，运行 `python practice.py -h` 查看全部题名。重复生成同名练习会保留原文件并退出。想练分块解码就运行 `python practice.py cache`，目标是按 3、1、3 个 token 解码与整段前向一致。
+### Worked example · tiled attention
 
-## 概率、损失和归一化
+For each query tile, keep a running maximum **m**, denominator **l** and value numerator **z**. Each new key tile can increase the maximum to **m′**. Multiply **both** old accumulators by exp(m − m′) before adding the new contributions. Normalize only after the last key tile.
 
-| 练习名 | 动手写 | 面试追问 |
+[Tests](test_attention.py) compare outputs and gradients for Q, K and V with unequal sequence lengths, a fully masked row, a masked prefix and tile sizes 1, 4 and 32. Another test covers half-precision inputs. This is a readable PyTorch forward pass. Autograd can retain intermediate blocks for backward. There is no fused kernel or claimed hardware speedup.
+
+
+## Exercise index
+
+The command names link to the reference implementations. Each row gives an interview question or a primary source. The labels are for practice, with no claim that a specific employer asked them.
+
+| Exercise | What to explain | Reading or check |
 | --- | --- | --- |
-| `softmax` | 沿任意维归一化，处理大数与部分掩码 | 每行减去同一个数，为什么概率不变？ |
-| `softmax_backward` | 已知输出和上游梯度，计算输入梯度 | 怎样避免构造 N × N 的雅可比矩阵？ |
-| `log_softmax` | 用平移后的 logits 计算对数概率 | 输入 [0, −1000]，先做 Softmax 再取对数会怎样？ |
-| `cross_entropy` | 提取目标类别的对数概率，忽略填充标签 | 平均损失的分母该用哪些位置？ |
-| `kl` | 给定两个概率分布，沿最后一维计算 KL(P ∥ Q) | P 为零和 Q 为零分别如何处理？ |
-| `kl_logits` | 从两组有限 logits 计算 KL，并验证两边的梯度 | 为什么可以直接用 log Q，不必先求 Q？ |
-| `layer_norm` | 逐样本对最后一维标准化并做仿射变换 | 为什么这里用总体方差？ |
-| `rms_norm` | 均方根归一化与逐特征缩放 | 常数向量通过这两种归一化后有什么差异？ |
+| [softmax](basics.py) | Subtract the row maximum before exponentiating. | Which translations leave the result unchanged? |
+| [softmax_backward](basics.py) | Compute a vector-Jacobian product without a square matrix. | What is the sum of the input gradients? |
+| [log_softmax](basics.py) | Use log-sum-exp. | Try logits [0, −1000]. |
+| [cross_entropy](basics.py) | Select the correct log probabilities. | How does padding affect the denominator? |
+| [kl](basics.py) | Identify support mismatches. | What happens at zero probability? |
+| [kl_logits](basics.py) | Work in log probability space. | Check both gradients and direction. |
+| [layer_norm](basics.py) | Normalize along feature axes. | [Layer normalization](https://arxiv.org/abs/1607.06450) |
+| [rms_norm](basics.py) | Track the missing centering step. | [RMSNorm](https://arxiv.org/abs/1910.07467) |
+| [topk](decoding.py) | Maintain the largest entries in a stream. | What is the time and memory bound? |
+| [top_k_filter](decoding.py) | Mask a vocabulary by rank. | What do ties at the cutoff mean? |
+| [top_p_filter](decoding.py) | Keep the first token crossing the cumulative threshold. | [Nucleus sampling](https://arxiv.org/abs/1904.09751) |
+| [sample](decoding.py) | Apply temperature and sample. | Which tokens can be returned? |
+| [sdpa](attention.py) | Handle fully hidden rows. | [Scaled dot-product attention](https://arxiv.org/abs/1706.03762) |
+| [tiled](attention.py) | Merge maxima, sums and weighted values. | [Online softmax](https://arxiv.org/abs/1805.02867) · [FlashAttention](https://arxiv.org/abs/2205.14135) |
+| [heads](attention.py) | Move the head axis into place. | Can splitting and merging recover the input? |
+| [cross](attention.py) | Derive Q and KV from different sources. | May query and context lengths differ? |
+| [gqa](attention.py) | Share KV heads across query groups. | [Grouped-query attention](https://arxiv.org/abs/2305.13245) |
+| [cache](attention.py) | Offset a causal mask for chunked decoding. | Compare chunks 3, 1, 3 with one full pass. |
+| [rope](attention.py) | Rotate feature pairs by position. | [RoFormer](https://arxiv.org/abs/2104.09864) |
+| [mla](attention.py) | Cache a latent vector and positional key. | [DeepSeek-V2](https://arxiv.org/abs/2405.04434) |
+| [block](attention.py) | Compose pre-norm residual branches. | Where should each normalization go? |
+| [dpo](alignment.py) | Separate chosen and rejected log ratios. | [DPO](https://arxiv.org/abs/2305.18290) |
+| [gae](alignment.py) | Run the recurrence backward. | [GAE](https://arxiv.org/abs/1506.02438) |
+| [ppo](alignment.py) | Reverse the clipping logic for negative advantage. | [PPO](https://arxiv.org/abs/1707.06347) |
+| [value_loss](alignment.py) | Compare clipped and unclipped residuals. | Why take the larger loss? |
+| [group_advantage](alignment.py) | Standardize within a prompt. | What happens when all rewards agree? |
+| [grpo](alignment.py) | Mask padding and aggregate by completion. | [DeepSeekMath](https://arxiv.org/abs/2402.03300) |
+| [dapo](alignment.py) | Separate the two clip widths and token weights. | [DAPO](https://arxiv.org/abs/2503.14476) |
+| [gspo](alignment.py) | Derive a length-normalized sequence ratio. | [GSPO](https://arxiv.org/abs/2507.18071) |
 
-**两道口算自测**
 
-- 若 y = softmax(x)，上游梯度为 g，则输入梯度为 `y * (g - sum(g * y))`，求和沿归一化维并保留维度。该维的输入梯度之和应接近零。
-- P = [1, 0]，Q = [0.5, 0.5]。KL(P ∥ Q) = ln 2，KL(Q ∥ P) = +∞。给零概率强行加一个很小的常数会改变题意。
+### Scope
 
-以上损失题约定输入形状为 [..., C]，类别在最后一维。`kl` 和 `kl_logits` 返回每行的值，使用自然对数。`cross_entropy` 返回有效标签上的均值。Softmax 遇到整行被屏蔽时显式报错，注意力题的约定则是该行输出零。
-
-## Top-k 和生成采样
-
-| 练习名 | 动手写 | 面试追问 |
-| --- | --- | --- |
-| `topk` | 不调用 sort、heapq 或 torch.topk，手写小根堆，从数据流里找最大 K 个数 | 为什么堆顶要放当前候选中最小的数？ |
-| `top_k_filter` | 在词表轴保留 K 个位置，其他分数设为 −∞ | 第 K 名并列时，怎样保证只选 K 个位置？ |
-| `top_p_filter` | 保留累计概率达到 p 的最短降序前缀，恢复原 token 顺序 | 跨过阈值的那个 token 要保留吗？ |
-| `sample` | 依次应用温度、Top-k、Top-p，归一化后抽一个 token | 为什么先过滤再重新归一化会改变后续候选集？ |
-
-**同一道 Top-k 的两种问法**
-
-- `python practice.py topk` 练算法。输入 [3, 5, 5, 1]，K = 2，应返回 [5, 5]。对于 1 ≤ K ≤ N，时间 O(N log(K+1))，额外空间 O(K)。K = 0 时直接返回空列表。
-- `python practice.py top_k_filter` 练解码。输入 logits [2, 5, 2, 2]，K = 2，结果是 [2, 5, −∞, −∞]。按分数降序稳定排序，同分时 token ID 小的优先。教学版为清晰起见使用全排序。
-
-Top-p 示例：概率 [0.1, 0.6, 0.3]，p = 0.8，保留原下标 1 和 2。最高的 0.6 不够，加入 0.3 才达到阈值。采样题约定温度为零时贪心解码。
-
-## Attention 路线
-
-| 练习名 | 动手写 | 面试时讲清楚 |
-| --- | --- | --- |
-| `sdpa` | 缩放点积、掩码和 Softmax | True 代表可见。整行遮住时如何避免 NaN？ |
-| `heads` | 拆头与合头 | [B,T,D] 如何变成 [B,H,T,d]？ |
-| `cross` | 自注意力与交叉注意力的投影 | Q 来自当前序列，K/V 来自上下文，长度可不同 |
-| `gqa` | MHA、MQA、GQA | 8 个 Q 头分别配 8、1、2 个 KV 头时，哪些参数和缓存发生变化？ |
-| `cache` | 多 token 增量解码 | 已有 P 个 token，新片段中第 i 行可看到第 P+i 列 |
-| `rope` | 成对旋转与位置偏移 | 解码时为什么要加入缓存长度？ |
-| `mla` | 低秩 KV 与解耦 RoPE | 缓存包括压缩向量和独立的位置键 |
-| `block` | Pre-Norm Transformer | 两个残差分支分别使用自己的 LayerNorm |
-
-`MultiHeadAttention(64, 8, kv_heads=2)` 是 GQA。省略 `kv_heads` 为 MHA，设为 1 为 MQA。单头 self-attention 用 `MultiHeadAttention(64, 1)`。教学版按需复制 KV 头，缓存保留原头数。MLA 会重建历史 K/V，未实现矩阵吸收或融合内核。
-
-## 强化学习与偏好优化路线
-
-| 练习名 | 核心问题 |
-| --- | --- |
-| `dpo` | chosen 与 rejected 的序列对数概率分别减去参考策略，再取两者差。参考模型为什么不回传梯度？ |
-| `gae` | 倒序递推。真正终止时截断，采样窗口结束时保留 bootstrap。 |
-| `ppo` / `value_loss` | 分别实现裁剪策略损失和掩码价值回归。负优势触发哪侧裁剪？ |
-| `group_advantage` | 每个 prompt 一组奖励，组内方差为零时如何处理？ |
-| `grpo` | token 级概率比、参考策略 KL、逐回答平均 |
-| `dapo` | 非对称裁剪与有效 token 总平均，未包含动态采样和超长奖励塑形 |
-| `gspo` | 对有效 token 的 log ratio 求平均再取指数，逐序列裁剪 |
-
-GAE 的值函数输入形状为 `[B,T+1]`。分组目标使用 `[B,G,T]` 对数概率、同形布尔掩码和 `[B,G]` 奖励，拒绝全空回答。这里单独练目标函数。想看一轮真实参数更新，可运行 [GRPO 微型训练实验](https://github.com/jinxiu0705g/grpo_reproduce)。
-
-## 参考资料
-
-[Transformer](https://arxiv.org/abs/1706.03762) · [GQA](https://arxiv.org/abs/2305.13245) · [DeepSeek-V2](https://arxiv.org/abs/2405.04434) · [PPO](https://arxiv.org/abs/1707.06347) · [DPO](https://arxiv.org/abs/2305.18290) · [DeepSeekMath](https://arxiv.org/abs/2402.03300) · [DAPO](https://arxiv.org/abs/2503.14476) · [GSPO](https://arxiv.org/abs/2507.18071)
-
-Copyright 2026 Gao Jinxiu · [Apache-2.0](LICENSE)
+These exercises isolate numerical ideas from their training systems. For a controlled experiment on how clipping and aggregation interact, see [GRPO under a microscope](https://github.com/jinxiu0705g/grpo_reproduce).

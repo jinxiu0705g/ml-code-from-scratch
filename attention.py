@@ -20,6 +20,46 @@ def sdpa(q, k, v, mask=None):
     return weights @ v
 
 
+def tiled_attention(q, k, v, mask=None, tile=32):
+    """Exact dense attention via running softmax. No fused backward kernel."""
+    if not isinstance(tile, int) or tile <= 0:
+        raise ValueError("tile must be a positive integer")
+    if (q.ndim != 4 or k.ndim != 4 or v.ndim != 4 or k.shape[:-1] != v.shape[:-1]
+            or q.shape[:2] != k.shape[:2] or q.size(-1) != k.size(-1)
+            or not q.size(2) or not k.size(2) or not q.size(3)):
+        raise ValueError("expected compatible nonempty [batch, heads, sequence, width] tensors")
+    if not q.is_floating_point() or q.dtype != k.dtype or k.dtype != v.dtype:
+        raise TypeError("expected one floating-point dtype")
+    b, h, length, width = q.shape
+    if mask is not None:
+        if mask.dtype != torch.bool:
+            raise TypeError("expected a boolean keep mask")
+        mask = mask.expand(b, h, length, k.size(2))
+    dtype = torch.float32 if q.dtype in (torch.float16, torch.bfloat16) else q.dtype
+    out = []
+    for i in range(0, length, tile):
+        qi = q[:, :, i:i+tile].to(dtype)
+        maximum = qi.new_full((*qi.shape[:-1], 1), -torch.inf)
+        mass = torch.zeros_like(maximum)
+        values = qi.new_zeros((*qi.shape[:-1], v.size(-1)))
+        for j in range(0, k.size(2), tile):
+            keys = k[:, :, j:j+tile].to(dtype)
+            scores = (qi @ keys.transpose(-1, -2)) / sqrt(width)
+            if mask is not None:
+                scores = scores.masked_fill(~mask[:, :, i:i+tile, j:j+tile], -torch.inf)
+            updated = torch.maximum(maximum, scores.amax(-1, keepdim=True))
+            # Safe shift while all keys seen so far are masked.
+            shift = torch.where(torch.isneginf(updated), 0., updated)
+            scale = (maximum - shift).exp()
+            weights = (scores - shift).exp()
+            mass = mass * scale + weights.sum(-1, keepdim=True)
+            values = values * scale + weights @ v[:, :, j:j+tile].to(dtype)
+            maximum = updated
+        # A nonempty row contains exp(max - max) = 1. Empty rows return zero.
+        out.append(values / mass.clamp_min(1))
+    return torch.cat(out, dim=2).to(q.dtype)
+
+
 def split_heads(x, heads):
     b, t, d = x.shape
     return x.reshape(b, t, heads, d // heads).transpose(1, 2)
