@@ -4,6 +4,9 @@ import ast
 from pathlib import Path
 
 TOPICS = {
+    **{f: "basics:" + f for f in ("softmax", "softmax_backward", "log_softmax",
+                                  "cross_entropy", "kl", "kl_logits", "layer_norm", "rms_norm")},
+    **{f: "decoding:" + f for f in ("topk", "top_k_filter", "top_p_filter", "sample")},
     "sdpa": "attention:sdpa",
     "heads": "attention:split_heads",
     "gqa": "attention:MultiHeadAttention.attend",
@@ -47,5 +50,9 @@ def create(name):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("topic", choices=TOPICS)
+    def normalize(name):
+        name = name.lower().replace("-", "_")
+        return {"top_k": "topk", "top_p": "top_p_filter"}.get(name, name)
+
+    parser.add_argument("topic", type=normalize, choices=TOPICS)
     create(parser.parse_args().topic)

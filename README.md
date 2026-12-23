@@ -1,22 +1,65 @@
-# Attention & RL from scratch
+# ML Code From Scratch · PyTorch 手写题
 
-一套给自己练习 PyTorch 手写题的代码。先选一道题生成留空版本，再用数值、梯度和边界条件检查答案。只需要 CPU，不下载模型。
+28 道手写题，46 个测试。先生成留空版本，再用数值、梯度和边界条件检查答案。只需要 CPU，不下载模型。
 
-**[Attention 实现](attention.py) · [RL 与偏好优化](alignment.py) · [Attention 测试](test_attention.py) · [RL 测试](test_alignment.py)**
+| 路线 | 参考实现 | 对照测试 |
+| --- | --- | --- |
+| 概率、损失和归一化 · 8 题 | [basics.py](basics.py) | [数值与梯度](test_basics.py) |
+| Top-k 和生成采样 · 4 题 | [decoding.py](decoding.py) | [排序、阈值与采样](test_decoding.py) |
+| Attention · 8 题 | [attention.py](attention.py) | [掩码与缓存](test_attention.py) |
+| 强化学习与偏好优化 · 8 题 | [alignment.py](alignment.py) | [目标函数](test_alignment.py) |
 
-## 先练一道 KV Cache
+## 先练一道 Softmax
 
 在 Python 3.11 虚拟环境里，从仓库根目录运行以下命令。
 
 ```bash
 python -m pip install -r requirements.txt --index-url https://download.pytorch.org/whl/cpu
 python -m unittest -v
-python practice.py cache
-cd drills/cache
+python practice.py softmax
+cd drills/softmax
 python -m unittest -v
 ```
 
-根目录完整实现应通过 22 个测试。进入练习目录后，`MultiHeadAttention.decode` 的函数体被挖空，对应测试会先失败。补全后重跑，要求按 3、1、3 个 token 分块解码与整段前向一致。重复生成同名练习会保留原文件并退出。运行 `python practice.py -h` 查看全部 16 道题。
+进入练习目录后，打开 `basics.py`，找到 `raise NotImplementedError("Your turn")`，补全函数体再重跑测试。先试着只用基础算子，不调用同名库函数。测试里可以看到 PyTorch 对照结果。
+
+回到仓库根目录，运行 `python practice.py -h` 查看全部题名。重复生成同名练习会保留原文件并退出。想练分块解码就运行 `python practice.py cache`，目标是按 3、1、3 个 token 解码与整段前向一致。
+
+## 概率、损失和归一化
+
+| 练习名 | 动手写 | 面试追问 |
+| --- | --- | --- |
+| `softmax` | 沿任意维归一化，处理大数与部分掩码 | 每行减去同一个数，为什么概率不变？ |
+| `softmax_backward` | 已知输出和上游梯度，计算输入梯度 | 怎样避免构造 N × N 的雅可比矩阵？ |
+| `log_softmax` | 用平移后的 logits 计算对数概率 | 输入 [0, −1000]，先做 Softmax 再取对数会怎样？ |
+| `cross_entropy` | 提取目标类别的对数概率，忽略填充标签 | 平均损失的分母该用哪些位置？ |
+| `kl` | 给定两个概率分布，沿最后一维计算 KL(P ∥ Q) | P 为零和 Q 为零分别如何处理？ |
+| `kl_logits` | 从两组有限 logits 计算 KL，并验证两边的梯度 | 为什么可以直接用 log Q，不必先求 Q？ |
+| `layer_norm` | 逐样本对最后一维标准化并做仿射变换 | 为什么这里用总体方差？ |
+| `rms_norm` | 均方根归一化与逐特征缩放 | 常数向量通过这两种归一化后有什么差异？ |
+
+**两道口算自测**
+
+- 若 y = softmax(x)，上游梯度为 g，则输入梯度为 `y * (g - sum(g * y))`，求和沿归一化维并保留维度。该维的输入梯度之和应接近零。
+- P = [1, 0]，Q = [0.5, 0.5]。KL(P ∥ Q) = ln 2，KL(Q ∥ P) = +∞。给零概率强行加一个很小的常数会改变题意。
+
+以上损失题约定输入形状为 [..., C]，类别在最后一维。`kl` 和 `kl_logits` 返回每行的值，使用自然对数。`cross_entropy` 返回有效标签上的均值。Softmax 遇到整行被屏蔽时显式报错，注意力题的约定则是该行输出零。
+
+## Top-k 和生成采样
+
+| 练习名 | 动手写 | 面试追问 |
+| --- | --- | --- |
+| `topk` | 不调用 sort、heapq 或 torch.topk，手写小根堆，从数据流里找最大 K 个数 | 为什么堆顶要放当前候选中最小的数？ |
+| `top_k_filter` | 在词表轴保留 K 个位置，其他分数设为 −∞ | 第 K 名并列时，怎样保证只选 K 个位置？ |
+| `top_p_filter` | 保留累计概率达到 p 的最短降序前缀，恢复原 token 顺序 | 跨过阈值的那个 token 要保留吗？ |
+| `sample` | 依次应用温度、Top-k、Top-p，归一化后抽一个 token | 为什么先过滤再重新归一化会改变后续候选集？ |
+
+**同一道 Top-k 的两种问法**
+
+- `python practice.py topk` 练算法。输入 [3, 5, 5, 1]，K = 2，应返回 [5, 5]。对于 1 ≤ K ≤ N，时间 O(N log(K+1))，额外空间 O(K)。K = 0 时直接返回空列表。
+- `python practice.py top_k_filter` 练解码。输入 logits [2, 5, 2, 2]，K = 2，结果是 [2, 5, −∞, −∞]。按分数降序稳定排序，同分时 token ID 小的优先。教学版为清晰起见使用全排序。
+
+Top-p 示例：概率 [0.1, 0.6, 0.3]，p = 0.8，保留原下标 1 和 2。最高的 0.6 不够，加入 0.3 才达到阈值。采样题约定温度为零时贪心解码。
 
 ## Attention 路线
 
